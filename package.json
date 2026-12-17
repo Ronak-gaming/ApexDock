@@ -1,0 +1,25 @@
+{
+  "name": "apexdock",
+  "version": "4.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node vps.js web",
+    "worker": "node vps.js worker",
+    "doctor": "node vps.js doctor",
+    "test": "node --test",
+    "build": "node build.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "jsdom": "^31.3.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.0.2",
+    "@phonepe-pg/pg-sdk-node": "^2.0.6",
+    "bullmq": "^6.7.15",
+    "nodemailer": "^10.6.7"
+  }
+}

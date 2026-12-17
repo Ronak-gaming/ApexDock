@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Launch",
+    "id": "launch",
+    "cpu": 500,
+    "ram": 2048,
+    "disk": 15,
+    "paise": 14900
+  },
+  {
+    "name": "Scale",
+    "id": "scale",
+    "cpu": 1000,
+    "ram": 4096,
+    "disk": 30,
+    "paise": 27900
+  },
+  {
+    "name": "Pro",
+    "id": "pro",
+    "cpu": 2000,
+    "ram": 8192,
+    "disk": 60,
+    "paise": 49900
+  }
+]

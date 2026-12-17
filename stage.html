@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ApexDock 4 · Container console</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <nav>
+        <div class="brand">
+          <svg width="36" height="36" viewBox="0 0 34 34" aria-hidden="true">
+            <path fill="#26e4b0" d="M1 24 17 1 33 24 23 20 17 11 11 20Z" />
+            <path fill="#439bff" d="M1 26 17 19 33 26 17 33Z" /></svg
+          >ApexDock <small>v4</small>
+        </div>
+        <span id="mode">Container hosting</span>
+      </nav>
+      <div id="auth">
+        <div class="intro">
+          <span class="eyebrow">CONTAINER MANAGEMENT</span>
+          <h1>Powerful containers.<br /><em>Simplified hosting.</em></h1>
+          <p>
+            Manage your Linux containers, track allocations and control
+            workloads in one place.
+          </p>
+          <svg class="stack" viewBox="0 0 440 180" aria-hidden="true">
+            <defs>
+              <linearGradient id="a">
+                <stop stop-color="#105951" />
+                <stop offset="1" stop-color="#15355f" />
+              </linearGradient>
+              <g id="rack" stroke-linejoin="round">
+                <path
+                  d="M15 55 175 4 344 55 184 110Z"
+                  fill="url(#a)"
+                  stroke="#27bfae"
+                />
+                <path
+                  d="M15 55 184 110V128L15 73Z"
+                  fill="#0c2939"
+                  stroke="#237973"
+                />
+                <path
+                  d="M184 110 344 55V73L184 128Z"
+                  fill="#102847"
+                  stroke="#245f9a"
+                />
+                <path
+                  d="M36 70 79 84M87 86 96 89"
+                  stroke="#39e4b2"
+                  stroke-width="3"
+                />
+                <path d="M229 105 324 73" stroke="#3283ef" stroke-width="3" />
+              </g>
+            </defs>
+            <use href="#rack" y="48" />
+            <use href="#rack" y="24" />
+            <use href="#rack" />
+            <path d="M145 58 177 32 217 57 177 46Z" fill="#56f5cd" />
+            <path d="M144 62 178 53 216 62 178 73Z" fill="#54b6ff" />
+          </svg>
+        </div>
+        <article>
+          <h2>Welcome back</h2>
+          <p>Sign in to your workspace.</p>
+          <form id="login">
+            <label
+              >Email address<input
+                type="email"
+                name="email"
+                autocomplete="username"
+                placeholder="you@company.com"
+                required /></label
+            ><label
+              >Password<input
+                type="password"
+                name="password"
+                autocomplete="current-password"
+                required /></label
+            ><label class="inline"
+              ><input id="reveal" type="checkbox" />Show password</label
+            ><button>Sign in →</button>
+          </form>
+        </article>
+      </div>
+      <div id="panel" hidden>
+        <div class="row">
+          <div>
+            <div id="heartbeat"></div>
+            <h1 id="heading">Workspace</h1>
+            <span id="email"></span>
+          </div>
+          <div class="tools">
+            <button id="reload">Refresh</button
+            ><button id="exit">Sign out</button>
+          </div>
+        </div>
+        <div id="summary"></div>
+        <div id="capacity"></div>
+        <div class="forms">
+          <details id="provision">
+            <summary>New container</summary>
+            <form id="order">
+              <label id="owner" hidden
+                >Customer<select name="email"></select></label
+              ><label>Plan<select name="plan"></select></label
+              ><label
+                >Container name<input
+                  name="name"
+                  pattern="[a-z][a-z0-9\-]{1,31}"
+                  placeholder="api-server"
+                  required /></label
+              ><label
+                >Engine<select name="engine">
+                  <option>Docker</option>
+                  <option>Incus LXC</option>
+                </select></label
+              ><label
+                >Image<select name="image">
+                  <option>Debian 12</option>
+                  <option>Ubuntu 24.14</option>
+                </select></label
+              ><label
+                >Period<select name="months">
+                  <option value="1">30 days</option>
+                  <option value="3">90 days</option>
+                  <option value="12">360 days</option>
+                </select></label
+              ><button>Open PhonePe sandbox</button>
+            </form>
+          </details>
+          <details id="create" hidden>
+            <summary>Add customer</summary>
+            <form id="customer">
+              <label
+                >Customer email<input
+                  type="email"
+                  name="email"
+                  required /></label
+              ><label
+                >Initial password<input
+                  name="password"
+                  type="password"
+                  minlength="12"
+                  autocomplete="new-password"
+                  required /></label
+              ><button>Create customer</button>
+            </form>
+          </details>
+          <details>
+            <summary>Change password</summary>
+            <form id="password">
+              <label
+                >Current password<input
+                  type="password"
+                  name="current"
+                  autocomplete="current-password"
+                  required /></label
+              ><label
+                >New password<input
+                  name="password"
+                  type="password"
+                  autocomplete="new-password"
+                  minlength="12"
+                  required /></label
+              ><label
+                >Confirm password<input
+                  type="password"
+                  name="confirm"
+                  autocomplete="new-password"
+                  required /></label
+              ><button>Update password</button>
+            </form>
+          </details>
+        </div>
+        <div class="row">
+          <h2>Workloads</h2>
+          <div class="tools">
+            <select id="status" aria-label="Status">
+              <option value="">All states</option>
+              <option>running</option>
+              <option>stopped</option>
+              <option>suspended</option>
+              <option>assigned</option>
+              <option>expired</option></select
+            ><input
+              id="filter"
+              type="search"
+              aria-label="Filter workloads"
+              placeholder="Search name or owner"
+            />
+          </div>
+        </div>
+        <div id="orders"></div>
+        <p id="empty" hidden>
+          No matches. Change the filters to see more workloads.
+        </p>
+      </div>
+      <p role="alert"></p>
+      <footer>ApexDock 4.1 <span>Linux container hosting</span></footer>
+    </main>
+    <script src="/stage.js"></script>
+  </body>
+</html>
