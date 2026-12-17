@@ -1,23 +1,26 @@
-name: ApexDock Linux verification
+name: ApexDock upgrade verification
 on:
   push:
     branches: [apexdock-v5-check]
 permissions:
   contents: read
 jobs:
-  docker:
+  upgrade:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: beb9cde567cb325f62c30a2e9d8b9951d992f065
+          path: previous
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 26
-      - run: |
-          mkdir context
-          cp Containerfile.v5 boot.sh context/
-          docker build --build-arg BASE=debian:bookworm-slim -t apexdock5:debian -f context/Containerfile.v5 context
-          docker build --build-arg BASE=ubuntu:24.04 -t apexdock5:ubuntu -f context/Containerfile.v5 context
-          node probe5.js
+      - run: sudo env GITHUB_ACTIONS=true bash fixture5.bash "$(dirname "$(command -v node)")"
+      - run: node accept5.js
+      - if: failure()
+        run: sudo tail -n 30 /var/log/apexdock/{web,worker}.log || true
