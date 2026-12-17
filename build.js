@@ -3,12 +3,13 @@ import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+execFileSync(process.execPath, ["build-upgrade.cjs"], {stdio:"inherit"});
 const digest = (b) => createHash("sha256").update(b).digest("hex");
 const stage = mkdtempSync(
   join(process.env.APEX_BUILD_DIR || tmpdir(), "apex-v4-"),
 );
 const files =
-  "package.json package-lock.json identity.js commerce.js worker.js engine.js cli.js staging.js stage.js stage.html style.css plans.json 001.sql vps.js".split(
+  "package.json package-lock.json identity.js commerce.js worker.js engine.js cli.js staging.js stage.js stage.html style.css plans.json 001.sql portable.sh upgrade-docker.sh vps.js".split(
     " ",
   );
 for (const f of files) {

@@ -82,7 +82,7 @@ export function call(engine, method, path, data, tls) {
 function ensure(ok) {
   if (!ok) throw Error("Invalid workload or engine configuration");
 }
-export function adapter(images, send = call) {
+export function adapter(images, send = call, temporary = false) {
   return async function manage(o, action) {
     ensure(
       ["provision", "start", "stop", "restart", "inspect"].includes(action) &&
@@ -92,6 +92,7 @@ export function adapter(images, send = call) {
     const image = images[o.engine]?.[o.image],
       name = "apex-" + o.id;
     const docker = o.engine === "Docker";
+    if (temporary) ensure(docker && o.image === "Debian 12");
     const root = docker ? "/v1.47/containers" : "/1.0/instances";
     const request = (m, path, body) => send(o.engine, m, path, body);
     const base = root + "/" + name;
@@ -129,6 +130,7 @@ export function adapter(images, send = call) {
         ensure(/^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$/.test(image));
         await operation("POST", root + "/create?name=" + name, {
           Image: image,
+          ...(temporary ? { Cmd: ["sleep", "infinity"] } : {}),
           Labels: { "io.apexdock.id": o.id },
           User: "10000:10000",
           HostConfig: {
@@ -140,7 +142,14 @@ export function adapter(images, send = call) {
             NanoCpus: o.cpu * 1000000,
             Memory: o.ram * 1048576,
             MemorySwap: o.ram * 1048576,
-            StorageOpt: { size: o.disk + "G" },
+            ...(temporary
+              ? {
+                  ReadonlyRootfs: true,
+                  Tmpfs: {
+                    "/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777",
+                  },
+                }
+              : { StorageOpt: { size: o.disk + "G" } }),
           },
         });
       } else {
@@ -177,8 +186,16 @@ export function adapter(images, send = call) {
       if ((action === "start" && running) || (action === "stop" && !running))
         return;
     }
-    if (docker) await operation("POST", base + "/" + action);
-    else
+    if (docker) {
+      await operation("POST", base + "/" + action);
+      if (temporary) {
+        const current = await inspect();
+        ensure(
+          current.Config.Labels["io.apexdock.id"] === o.id &&
+            current.State.Running === (action !== "stop"),
+        );
+      }
+    } else
       await operation("PUT", base + "/state", {
         action,
         timeout: 30,

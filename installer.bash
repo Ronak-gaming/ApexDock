@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ApexDock 4.1 · fresh Ubuntu 24.04 LTS host
+# ApexDock 4.3 · fresh Ubuntu 24.04 LTS host
 set -Eeuo pipefail
 if [[ $OSTYPE == linux* ]];then export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin;fi
 umask 022
@@ -18,7 +18,9 @@ verify(){
  echo 'Embedded release verified.'
 }
 profile=auto
+docker_requested=no
 case "${1:-}" in
+ --docker) docker_requested=yes;profile=panel;shift;;
  --local|--dir|--remote|--panel) profile=${1#--};shift;;
 esac
 case "${1:-}" in
@@ -27,12 +29,21 @@ case "${1:-}" in
   node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");const b=Buffer.from(s.split("\n__APEXDOCK_DATA__\n")[1],"base64");if(require("crypto").createHash("sha256").update(b).digest("hex")!==process.argv[2])process.exit(1);console.log("Embedded release verified.")' "$self" "$archive_hash"
  else verify;fi
  exit 0;;
- --help) echo 'bash install.sh [--local | --dir | --remote | --panel] [--verify | --check | --resume | --status]';exit 0;;
+ --help) echo 'bash install.sh [--docker | --local | --dir | --remote | --panel] [--verify | --check | --resume | --status]';exit 0;;
  --check|--resume|--status|'') ;;
  *) fatal 'Unknown option. Use --help.';;
 esac
 [[ $OSTYPE == linux* ]] || fatal 'Run this installer on the Ubuntu VPS, not Windows.'
-[[ -f /etc/os-release && -d /run/systemd/system ]] || fatal 'A systemd Linux host is required.'
+[[ -f /etc/os-release ]] || fatal 'Missing Ubuntu release information.'
+manager=supervisor
+if [[ -d /run/systemd/system && $(< /proc/1/comm) == systemd ]] && command -v systemctl >/dev/null;then manager=systemd;fi
+echo "Process manager: $manager"
+if [[ $manager == supervisor ]];then
+ case "$profile" in
+ auto) profile=panel;;
+ local|dir) fatal 'Local Incus installation requires systemd. Use --panel or --remote.';;
+ esac
+fi
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 ]] || fatal 'This release supports fresh Ubuntu 24.04 LTS hosts.'
 case $(uname -m) in x86_64) arch=x64;; aarch64) arch=arm64;; *) fatal 'Requires x86_64 or arm64.';; esac
@@ -40,13 +51,14 @@ cfg=/etc/apexdock
 app=/opt/apexdock
 state=/var/lib/apexdock-installer
 if [[ ${1:-} == --status ]];then
+ if [[ $manager == supervisor ]];then exec /usr/local/bin/apexdock status;fi
  systemctl --no-pager status apexdock caddy
  if [[ $(cat "$state/profile") != panel ]];then systemctl --no-pager status apexdock-worker;fi
  curl -fsS http://127.0.0.1:7777/healthz
  exit
 fi
 verify
-for tool in apt-get dpkg-query awk df nproc ss systemctl flock runuser getent; do command -v "$tool" >/dev/null || fatal "Missing $tool"; done
+for tool in apt-get dpkg-query awk df nproc flock runuser getent; do command -v "$tool" >/dev/null || fatal "Missing $tool"; done
 mem=$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)
 disk=$(df -BG --output=avail /var/lib | awk 'NR==2 {sub("G",""); print $1}')
 cpu=$(nproc)
@@ -61,6 +73,27 @@ fi
 if [[ ${1:-} == --resume ]];then
  [[ -r $state/profile ]] || fatal 'Missing installer state. Resume as root.'
  profile=$(cat "$state/profile")
+fi
+docker_upgrade(){
+ local tmp
+ tmp=$(mktemp -d)
+ unpack | tar -xzf - -C "$tmp" upgrade-docker.sh
+ bash "$tmp/upgrade-docker.sh"
+}
+if [[ $docker_requested == yes ]];then
+ [[ $manager == supervisor ]] || fatal 'Docker profile requires the Supervisor installation.'
+ [[ -S /var/run/docker.sock ]] && command -v docker >/dev/null || fatal 'Install and start local Docker first.'
+ docker --host unix:///var/run/docker.sock info >/dev/null || fatal 'Docker unavailable.'
+ ((cpu>=2 && mem>=6144)) || fatal 'Docker profile requires 2 CPUs and 6144 MiB RAM.'
+ if [[ -f $state/complete ]];then
+  [[ $(cat "$state/profile") == panel ]] || fatal 'Expected an existing panel-only installation. Use --status.'
+  if [[ ${1:-} == --check ]];then echo 'Panel and Docker detected. Runtime limits will be tested during upgrade.';exit 0;fi
+  ((EUID==0)) || fatal 'Run as root.'
+  docker_upgrade
+  exit 0
+ fi
+ [[ $profile == panel ]] || fatal 'Resume the original profile first.'
+ echo 'Docker setup will install the Supervisor panel first, then run the Docker upgrade.'
 fi
 loop=no
 if [[ -c /dev/loop-control ]] && command -v losetup >/dev/null && losetup -f >/dev/null 2>&1;then loop=yes;fi
@@ -83,7 +116,7 @@ case "$profile" in
  *) fatal 'Unknown installation profile.';;
 esac
 echo "Selected profile: $profile"
-if [[ $profile == panel ]];then echo 'Panel only: customer accounts and dashboard, no local workloads. Use --remote for a separate Incus host.';fi
+if [[ $profile == panel && $docker_requested == no ]];then echo 'Panel only: customer accounts and dashboard, no local workloads. Use --remote for a separate Incus host.';fi
 echo "Ubuntu $VERSION_ID · $arch · $cpu CPUs · $mem MiB · $disk GiB free on /var/lib"
 if [[ ${1:-} != --resume ]];then
  if [[ $local_engine == yes ]];then
@@ -98,32 +131,58 @@ if [[ ${1:-} != --resume ]];then
   for file in ca.crt client.crt client.key;do [[ -s /root/apexdock-remote/$file ]] || fatal "Missing /root/apexdock-remote/$file";done
  fi
  if [[ $local_engine == yes && -e /var/lib/incus ]];then fatal 'Existing Incus data. Use a fresh host or remote mode.';fi
- for p in "$app" "$cfg" "$state" /usr/local/bin/apexdock /etc/systemd/system/apexdock{,-worker}.service /etc/caddy /etc/postgresql;do
+ paths=("$app" "$cfg" "$state" /usr/local/bin/apexdock /etc/postgresql /etc/apexdock-worker)
+ if [[ $manager == systemd ]];then paths+=(/etc/systemd/system/apexdock{,-worker}.service /etc/caddy)
+ else paths+=(/etc/apexdock-web /run/apexdock /var/log/apexdock);fi
+ for p in "${paths[@]}";do
   [[ ! -e "$p" && ! -L "$p" ]] || fatal "Existing $p. Use a fresh VPS. For interrupted v4 setup use --resume."
  done
  for u in apexdock apexworker;do
  if [[ $profile == panel && $u == apexworker ]];then continue;fi
   if getent passwd "$u" >/dev/null || getent group "$u" >/dev/null;then fatal "Existing account or group $u.";fi
  done
- busy=$(ss -H -ltn 'sport = :80 or sport = :443 or sport = :7777 or sport = :5432')
- [[ -z "$busy" ]] || fatal 'Ports 80, 443, 5432 and 7777 must be free.'
- echo 'Local prerequisite checks passed. DNS, packages, kernel support and TLS are tested during installation.'
+ ports="5432 7777"
+ if [[ $manager == systemd ]];then ports+=" 80 443";fi
+ for port in $ports;do
+  if command -v ss >/dev/null;then
+   busy=$(ss -H -ltn "sport = :$port")
+  else
+   [[ -r /proc/net/tcp ]] || fatal 'Install iproute2 to check listening ports.'
+   busy=$(awk -v p="$(printf '%04X' "$port")" '$4=="0A" && $2 ~ ":"p"$" {print $2}' /proc/net/tcp)
+   if [[ -r /proc/net/tcp6 ]];then busy+=$(awk -v p="$(printf '%04X' "$port")" '$4=="0A" && $2 ~ ":"p"$" {print $2}' /proc/net/tcp6);fi
+  fi
+  [[ -z "$busy" ]] || fatal "Port $port is already in use."
+ done
+ echo 'Local prerequisite checks passed. Package installation and service startup are still untested.'
  if [[ ${1:-} == --check ]];then exit;fi
 fi
 ((EUID==0)) || fatal 'Run sudo bash install.sh on the VPS.'
 [[ -t 0 ]] || fatal 'Use an interactive SSH terminal.'
 exec 9>/run/apexdock-install.lock
-flock -n 9 || fatal 'Another installation is running.'
+flock -n 9 || fatal 'Installer lock busy. Check /run/apexdock-install.lock holders before retrying.'
+# Only the waiting parent owns the lock. Long-lived children cannot inherit it.
+(
+exec 9>&-
 if [[ ${1:-} == --resume ]];then
  [[ -f $state/release && $(cat "$state/release") == "$archive_hash" ]] || fatal 'No matching interrupted v4 install.'
  [[ ! -f $state/complete ]] || fatal 'Installation already complete. Use --status.'
+ [[ $(cat "$state/manager") == "$manager" ]] || fatal "Service manager changed since installation."
  domain=$(cat "$state/domain")
 else
+ if [[ $manager == supervisor ]];then
+  echo 'Press Enter for a private SSH tunnel. Only specify a hostname for an existing HTTPS proxy forwarding to 127.0.0.1:7777.'
+  read -rp 'Optional proxy hostname: ' domain
+  domain=${domain,,}
+  if [[ -z $domain ]];then domain=localhost;fi
+  [[ $domain == localhost || $domain =~ ^([a-z0-9-]+\.)+[a-z]{2,63}$ ]] || fatal 'Invalid hostname.'
+  echo 'Installs PostgreSQL, Supervisor and a private Node.js runtime. No public listener.'
+ else
  read -rp 'Panel hostname (e.g. panel.yourdomain.com): ' domain
  domain=${domain,,}
  [[ $domain =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ && ${#domain} -le 253 ]] || fatal 'Enter a domain without https://, port or path.'
  getent ahosts "$domain" >/dev/null || fatal 'DNS must resolve before installation.'
  echo 'Installs PostgreSQL, Caddy and private Node.js.'
+ fi
  if [[ $local_engine == yes ]];then
   echo "Installs Incus ($profile storage) and grants the dedicated worker privileged Incus access. Provider support for nesting is required inside a container VPS."
  elif [[ $profile == panel ]];then
@@ -138,11 +197,12 @@ else
   read -rp 'Remote sellable capacity (millicores MiB GiB, e.g. 2000 6144 60): ' rcpu rram rdisk
   for n in "$rcpu" "$rram" "$rdisk";do [[ $n =~ ^[1-9][0-9]{0,7}$ ]] || fatal 'Expected three positive integers';done
  fi
- echo 'Use only a fresh, backed-up VPS. The panel will be reachable on HTTPS.'
+ echo 'Use only a fresh, backed-up VPS. Check the selected mode before continuing.'
  read -rp 'Type INSTALL to proceed: ' answer
  [[ $answer == INSTALL ]] || fatal 'Cancelled.'
  install -d -m 700 "$state"
  echo "$profile" > "$state/profile"
+ echo "$manager" > "$state/manager"
  if [[ $profile == remote ]];then echo "$endpoint $project $fingerprint $rcpu $rram $rdisk" > "$state/remote";fi
  printf '%s\n' "$domain" > "$state/domain"
  printf '%s\n' "$archive_hash" > "$state/release"
@@ -158,9 +218,10 @@ phase 'Installing Ubuntu packages'
 if [[ ! -e $state/packages ]];then
  apt-get -o Acquire::Retries=3 update
  packages=()
+ if [[ $manager == supervisor ]];then packages+=(supervisor);else packages+=(caddy);fi
  if [[ $local_engine == yes ]];then packages+=(incus incus-client);fi
  if [[ $profile == local ]];then packages+=(btrfs-progs);fi
- apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=120 install -y ca-certificates curl xz-utils openssl postgresql caddy "${packages[@]}"
+ apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=120 install -y ca-certificates curl xz-utils openssl postgresql "${packages[@]}"
  touch "$state/packages"
 fi
 phase 'Verifying Node.js and installing application dependencies'
@@ -194,7 +255,11 @@ if [[ ! -e $state/deps ]];then
  touch "$state/deps"
 fi
 phase 'Preparing PostgreSQL'
-systemctl enable --now postgresql
+if [[ $manager == supervisor ]];then
+ install -d -m 2775 -o postgres -g postgres /run/postgresql
+ if [[ ! -f /etc/postgresql/16/main/postgresql.conf ]];then pg_createcluster 16 main;fi
+ if ! pg_ctlcluster --skip-systemctl-redirect 16 main status >/dev/null;then pg_ctlcluster --skip-systemctl-redirect 16 main start;fi
+else systemctl enable --now postgresql;fi
 pg_isready -q || fatal 'PostgreSQL not ready'
 if [[ ! -e $state/dbpass ]];then openssl rand -hex 32 > "$state/dbpass";fi
 pass=$(cat "$state/dbpass")
@@ -236,11 +301,14 @@ INCUS_KEY=/etc/apexdock-worker/client.key
 EOF
 fi
 if [[ $profile != panel ]];then images=$(printf '{"Incus LXC":{"Debian 12":"%s"}}' "$fingerprint");fi
+origin=https://$domain
+if [[ $manager == supervisor && $domain == localhost ]];then origin=http://localhost:7777;fi
 if [[ ! -f $cfg/private.env ]];then
  (umask 077; cat > "$cfg/private.env" <<EOF
 NODE_ENV=production
 DATABASE_URL=postgresql://apexdock:$pass@127.0.0.1:5432/apexdock
-PUBLIC_ORIGIN=https://$domain
+PUBLIC_ORIGIN=$origin
+APEX_MANAGER=$manager
 APEX_HOST=$profile
 CPU_MILLI=$rcpu
 RAM_MIB=$rram
@@ -254,6 +322,9 @@ cat > /usr/local/bin/apexdock <<'EOF'
 #!/bin/sh
 set -eu
 cd /opt/apexdock
+if [ -x /opt/apexdock/control ];then
+ case "${1:-}" in start|stop|restart|status|logs) exec /opt/apexdock/control "$@";;esac
+fi
 exec /opt/apexdock/runtime/bin/node --env-file=/etc/apexdock/private.env cli.js "$@"
 EOF
 chmod 755 /usr/local/bin/apexdock
@@ -264,6 +335,7 @@ if [[ $(pg -d apexdock -c "SELECT count(*) FROM accounts WHERE role='super'") ==
  echo 'Enter your administrator details. Use a unique password of 12 or more characters.'
  apexdock admin:create --super
 fi
+if [[ $manager == supervisor ]];then source "$app/portable.sh";exit 0;fi
 phase 'Installing isolated services'
 units=(apexdock)
 if [[ $profile != panel ]];then units+=(apexdock-worker);fi
@@ -337,5 +409,11 @@ echo "Installed profile: $profile"
 systemctl is-active --quiet apexdock
 touch "$state/complete"
 printf '\nApexDock v4 is online at https://%s\nCreate your first customer with: sudo apexdock customer:create\n' "$domain"
+exit 0
+)
+if [[ $docker_requested == yes ]];then
+ exec 9>&-
+ docker_upgrade
+fi
 exit 0
 __APEXDOCK_DATA__

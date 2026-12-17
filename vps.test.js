@@ -192,3 +192,20 @@ test("panel-only has working login, no assignment or power access", async (t) =>
     /PANEL ONLY/,
   );
 });
+test("Supervisor private origin is limited to localhost and non-local engines", () => {
+  const config = {
+    ...env,
+    APEX_MANAGER: "supervisor",
+    APEX_HOST: "panel",
+    IMAGE_MAP: "{}",
+    PUBLIC_ORIGIN: "http://localhost:7777",
+  };
+  assert.equal(configuration(config).host, "panel");
+  for (const override of [
+    { APEX_MANAGER: "systemd" },
+    { PUBLIC_ORIGIN: "http://example.com:7777" },
+    { PUBLIC_ORIGIN: "http://localhost:80" },
+    { APEX_HOST: "local", IMAGE_MAP: env.IMAGE_MAP },
+  ])
+    assert.throws(() => configuration({ ...config, ...override }));
+});

@@ -13,12 +13,18 @@ export function configuration(e) {
     "production database",
   );
   requireField(
-    /^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/.test(e.PUBLIC_ORIGIN) &&
-      new URL(e.PUBLIC_ORIGIN).origin === e.PUBLIC_ORIGIN,
+    (/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/.test(e.PUBLIC_ORIGIN) &&
+      new URL(e.PUBLIC_ORIGIN).origin === e.PUBLIC_ORIGIN) ||
+      (e.APEX_MANAGER === "supervisor" &&
+        ["panel", "remote", "docker"].includes(e.APEX_HOST) &&
+        e.PUBLIC_ORIGIN === "http://localhost:7777"),
     "PUBLIC_ORIGIN",
   );
   const host = e.APEX_HOST || "local";
-  requireField(["local", "dir", "remote", "panel"].includes(host), "host mode");
+  requireField(
+    ["local", "dir", "remote", "panel", "docker"].includes(host),
+    "host mode",
+  );
   if (host === "panel") {
     requireField(!e.IMAGE_MAP || e.IMAGE_MAP === "{}", "panel mode");
     return { limits: null, images: {}, choices: [], host };
@@ -45,6 +51,13 @@ export function configuration(e) {
     }
   }
   requireField(choices.length, "IMAGE_MAP");
+  if (host === "docker")
+    requireField(
+      choices.length === 1 &&
+        choices[0].engine === "Docker" &&
+        choices[0].image === "Debian 12",
+      "Docker profile",
+    );
   if (host === "remote")
     requireField(
       choices.every((c) => c.engine === "Incus LXC"),
@@ -123,7 +136,7 @@ async function main(mode) {
     await db.close();
     return;
   }
-  const manage = adapter(images, send);
+  const manage = adapter(images, send, host === "docker");
   let stopping = false;
   process.on("SIGTERM", () => (stopping = true));
   while (!stopping) {

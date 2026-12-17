@@ -66,6 +66,11 @@ async function refresh() {
   el("#heartbeat").textContent = d.worker
     ? "● WORKER ONLINE"
     : "○ WORKER NOT REPORTING";
+  const temporary = d.host === "docker";
+  if (temporary && d.limits)
+    d.plans = d.plans.filter((p) =>
+      ["cpu", "ram", "disk"].every((k) => p[k] <= d.limits[k]),
+    );
   el("#capacity").replaceChildren();
   if (d.limits)
     for (const [key, unit] of Object.entries({
@@ -73,6 +78,7 @@ async function refresh() {
       ram: "MiB RAM",
       disk: "GiB disk",
     })) {
+      if (temporary && key === "disk") continue;
       const divisor = key === "cpu" ? 1000 : 1;
       const used = d.orders
         .filter((o) => ["assigned", "paid", "running"].includes(o.status))
@@ -107,14 +113,19 @@ async function refresh() {
     el("[name=engine]").onchange = images;
     images();
     el("#order button").textContent = d.customers.length
-      ? "Assign container"
+      ? temporary
+        ? "Create container"
+        : "Assign container"
       : "Add a customer first";
     el("#order button").disabled = !d.customers.length || !d.plans.length;
   }
   if (d.host === "panel") {
     el("#order").parentElement.hidden = true;
     el("#heartbeat").textContent = "PANEL ONLY · PROVISIONING DISABLED";
-  } else if (d.host === "remote")
+  } else if (temporary)
+    el("#heartbeat").textContent +=
+      " · DOCKER · Offline network · Read-only root · /tmp resets on stop";
+  else if (d.host === "remote")
     el("#heartbeat").textContent += " · REMOTE INCUS";
   else if (d.host === "dir")
     el("#heartbeat").textContent += " · DIRECTORY STORAGE";
@@ -149,8 +160,7 @@ async function refresh() {
             " vCPU · " +
             p.ram +
             " MiB RAM · " +
-            p.disk +
-            " GiB",
+            (temporary ? "64 MiB temporary" : p.disk + " GiB"),
           p.id,
         ),
     ),
@@ -172,7 +182,7 @@ async function refresh() {
         o.image,
         o.cpu / 1000 + " vCPU",
         o.ram + " MiB RAM",
-        o.disk + " GiB",
+        temporary ? "64 MiB temporary" : o.disk + " GiB",
         d.private ? "" : "₹" + o.paise / 100,
         o.expires ? "Expires " + new Date(o.expires).toLocaleDateString() : "",
       ]

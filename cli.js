@@ -35,10 +35,28 @@ async function ask(label, hidden = false) {
     if (hidden) console.log();
   }
 }
+async function requiredName(label) {
+  while (true) {
+    const value = (await ask(label)).trim();
+    if (value) return value;
+    console.log(
+      "This field is required. Enter first and last names separately.",
+    );
+  }
+}
 async function password() {
-  const pass = await ask("Password: ", true);
-  check(pass.length >= 12 && pass === (await ask("Confirm password: ", true)));
-  return { ...credentials(pass), version: randomUUID() };
+  while (true) {
+    const pass = await ask("Password: ", true);
+    if (pass.length < 12 || pass.length > 256) {
+      console.log("Use 12 to 256 characters.");
+      continue;
+    }
+    if (pass !== (await ask("Confirm password: ", true))) {
+      console.log("Passwords differ. Please try again.");
+      continue;
+    }
+    return { ...credentials(pass), version: randomUUID() };
+  }
 }
 try {
   await migrate(db);
@@ -82,8 +100,8 @@ try {
     const email = (await ask("Email: ")).trim().toLowerCase();
     check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email));
     if (command.endsWith(":create")) {
-      const first = await ask("First name: "),
-        last = await ask("Last name: ");
+      const first = await requiredName("First name: "),
+        last = await requiredName("Last name: ");
       const role =
         command === "customer:create"
           ? "customer"
