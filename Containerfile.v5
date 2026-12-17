@@ -1,0 +1,7 @@
+ARG BASE
+FROM ${BASE}
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server python3 bash ca-certificates tar procps less nano && rm -rf /var/lib/apt/lists/* && rm -f /etc/ssh/ssh_host_* && useradd -m -u 10000 -s /bin/bash -p '*' tenant && mkdir /etc/apexkeys && chmod 700 /etc/apexkeys
+COPY boot.sh /usr/local/bin/apex-boot
+RUN chmod 755 /usr/local/bin/apex-boot
+WORKDIR /home/tenant
+CMD ["/usr/local/bin/apex-boot"]
