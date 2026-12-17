@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 die(){ echo "ApexDock: $*" >&2; exit 1; }
 [[ $EUID == 0 ]] || die 'Run as root'
 self=$(realpath "$0")
@@ -32,7 +32,7 @@ echo "Backup directory: $backup"
 files=(engine.js vps.js stage.js stage.html)
 mkdir "$backup/new"
 sed '1,/^__DATA__$/d' "$self" | base64 -d > "$backup/release.tgz"
-echo "d45f12a855909dc3492a1d094257d50d7a238ecd83cbfa982ff144425f65832a  $backup/release.tgz" | sha256sum -c -
+echo "3c84eb798f6289ba993b98f070309ca74aea1fa5b042ec8abf5171e7d87b17b6  $backup/release.tgz" | sha256sum -c -
 tar -xzf "$backup/release.tgz" -C "$backup/new"
 for f in engine.js vps.js stage.js; do runtime/bin/node --check "$backup/new/$f"; done
 dock pull debian:bookworm-slim
@@ -62,7 +62,7 @@ rollback(){
  cp -a "$backup/profile" "$profile"
  if [[ -f $worker ]];then mv "$worker" "$backup/failed-worker.env";fi
  ctl start web || ctl restart web
- apexdock status
+ /usr/local/bin/apexdock status
  exit "$rc"
 }
 trap rollback EXIT
@@ -91,17 +91,32 @@ stdout_logfile_backups=2
 EOF
 ctl reread
 ctl update
-ctl status worker | grep RUNNING
-runuser -u postgres -- psql -XAt -d apexdock -c "SELECT 1 FROM service_health WHERE name='worker' AND seen>now()-interval '30 seconds'" | grep -qx 1
+wait_worker(){
+ local status heartbeat i
+ for ((i=0;i<45;i++));do
+  status=$(ctl status worker 2>&1) || true
+  case "$status" in
+   *RUNNING*)
+    heartbeat=$(runuser -u postgres -- psql -XAt -d apexdock -c "SELECT 1 FROM service_health WHERE name='worker' AND seen>now()-interval '30 seconds'") || return 1
+    if [[ $heartbeat == 1 ]];then echo "$status";return 0;fi
+    ;;
+   *FATAL*|*EXITED*) break;;
+  esac
+  sleep 1
+ done
+ echo "Worker failed readiness check: $status. Check /var/log/apexdock/worker.log" >&2
+ return 1
+}
+wait_worker
 echo docker > "$profile"
 ctl start web
-apexdock status
+/usr/local/bin/apexdock status
 trap - EXIT INT TERM
 echo
 echo 'ApexDock Docker profile enabled. Sign in again and open New container.'
 exit 0
 __DATA__
-H4sIAHvfI2sAA+1923LbSJKon/0VZfRGN7imwIsoyZZFaWVZ7dGObiHJ3Tur1jggoihiDAJsAJSt
+H4sIAInhI2sAA+1923LbSJKon/0VZfRGN7imwIsoyZZFaWVZ7dGObiHJ3Tur1jggoihiDAJsAJSt
 8ejlPJyX83Aizst+yol93U+ZL9m8VBWqQFByd890xO42Z8IiUVlVWVl5q8wstExv4lQGfyqe/P0+
 3W53fX1d4F/41P/2BoO1nuitrfa6G2sbvY010e31umurT0T3ya/wmRdlmAMqv3Sc+uL+i3zi6SzL
 SzEpy1khxnk2FV6aRXKTHnivnqr2zyKXYfRtnMjzu3Qk7m3QsQWH3erDQOsoS4tSFNnogywLMRSf

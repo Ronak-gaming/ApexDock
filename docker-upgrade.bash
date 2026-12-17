@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 die(){ echo "ApexDock: $*" >&2; exit 1; }
 [[ $EUID == 0 ]] || die 'Run as root'
 self=$(realpath "$0")
@@ -62,7 +62,7 @@ rollback(){
  cp -a "$backup/profile" "$profile"
  if [[ -f $worker ]];then mv "$worker" "$backup/failed-worker.env";fi
  ctl start web || ctl restart web
- apexdock status
+ /usr/local/bin/apexdock status
  exit "$rc"
 }
 trap rollback EXIT
@@ -91,11 +91,26 @@ stdout_logfile_backups=2
 EOF
 ctl reread
 ctl update
-ctl status worker | grep RUNNING
-runuser -u postgres -- psql -XAt -d apexdock -c "SELECT 1 FROM service_health WHERE name='worker' AND seen>now()-interval '30 seconds'" | grep -qx 1
+wait_worker(){
+ local status heartbeat i
+ for ((i=0;i<45;i++));do
+  status=$(ctl status worker 2>&1) || true
+  case "$status" in
+   *RUNNING*)
+    heartbeat=$(runuser -u postgres -- psql -XAt -d apexdock -c "SELECT 1 FROM service_health WHERE name='worker' AND seen>now()-interval '30 seconds'") || return 1
+    if [[ $heartbeat == 1 ]];then echo "$status";return 0;fi
+    ;;
+   *FATAL*|*EXITED*) break;;
+  esac
+  sleep 1
+ done
+ echo "Worker failed readiness check: $status. Check /var/log/apexdock/worker.log" >&2
+ return 1
+}
+wait_worker
 echo docker > "$profile"
 ctl start web
-apexdock status
+/usr/local/bin/apexdock status
 trap - EXIT INT TERM
 echo
 echo 'ApexDock Docker profile enabled. Sign in again and open New container.'
