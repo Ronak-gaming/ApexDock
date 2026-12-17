@@ -16,6 +16,8 @@ export function staging(
   choices = [],
   host = "local",
 ) {
+  const fleet = host === "fleet";
+  const rpc = async (msg) => (await import("./control5.js")).rpc(msg);
   const service = commerce(db, gateway, limits);
   const sessions = new Map(),
     attempts = new Map();
@@ -23,7 +25,8 @@ export function staging(
   return http.createServer(async (req, res) => {
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'self'; frame-ancestors 'none'; base-uri 'none'" +
+        (fleet ? "; style-src 'self' 'unsafe-inline'" : ""),
     );
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -32,6 +35,22 @@ export function staging(
       res.end(JSON.stringify(data));
     };
     try {
+      if (fleet && req.method === "GET") {
+        const assets = {
+          "/console.js": "console.js",
+          "/console.css": "console.css",
+          "/xterm.js": "node_modules/@xterm/xterm/lib/xterm.js",
+          "/fit.js": "node_modules/@xterm/addon-fit/lib/addon-fit.js",
+          "/xterm.css": "node_modules/@xterm/xterm/css/xterm.css",
+        };
+        if (Object.hasOwn(assets, req.url)) {
+          res.setHeader(
+            "Content-Type",
+            req.url.endsWith(".css") ? "text/css" : "text/javascript",
+          );
+          return res.end(readFileSync(assets[req.url]));
+        }
+      }
       if (req.method === "GET" && req.url === "/healthz") {
         await db.query("SELECT 1");
         return json({ ok: true });
@@ -58,7 +77,9 @@ export function staging(
       req.setEncoding("utf8");
       for await (const chunk of req) {
         raw += chunk;
-        check(raw.length < 64000);
+        check(
+          raw.length < (fleet && req.url === "/control" ? 11900000 : 64000),
+        );
       }
       if (req.url === "/phonepe/callback") {
         check(gateway && req.headers.authorization);
@@ -119,6 +140,15 @@ export function staging(
           !account.profile.disabled &&
           account.profile.version === session.version,
       );
+      const log = async (action, target) => {
+        if (fleet)
+          await db.query(
+            "INSERT INTO activity(actor,action,target) VALUES($1,$2,$3)",
+            [email, action, target],
+          );
+      };
+      if (fleet && req.url === "/control")
+        return json(await rpc({ email, sid, p }));
       switch (req.url) {
         case "/customer": {
           check(!gateway && ["super", "admin"].includes(account.role));
@@ -136,6 +166,7 @@ export function staging(
               version: randomBytes(16).toString("hex"),
             }),
           ]);
+          await log("customer", address);
           return json({ ok: true });
         }
         case "/password": {
@@ -165,7 +196,7 @@ export function staging(
           ).rows;
           const orders = (
             await db.query(
-              "SELECT p.id,p.email,p.engine,p.image,p.cpu,p.ram,p.disk,p.name,p.status,p.paise,(SELECT attempts FROM outbox WHERE purchase=p.id AND kind='provision' AND delivered IS NULL) retries,w.state,w.expires,(SELECT status FROM operations WHERE purchase=p.id ORDER BY created DESC LIMIT 1) AS operation FROM purchases p LEFT JOIN workloads w ON p.id=w.purchase WHERE (p.email=$1 OR $2) ORDER BY p.created DESC",
+              "SELECT p.id,p.node,p.email,p.engine,p.image,p.cpu,p.ram,p.disk,p.name,p.status,p.paise,(SELECT attempts FROM outbox WHERE purchase=p.id AND kind='provision' AND delivered IS NULL) retries,w.state,w.expires,(SELECT status FROM operations WHERE purchase=p.id ORDER BY created DESC LIMIT 1) AS operation FROM purchases p LEFT JOIN workloads w ON p.id=w.purchase WHERE (p.email=$1 OR $2) AND p.status<>'deleted' ORDER BY p.created DESC",
               [email, ["super", "admin"].includes(account.role)],
             )
           ).rows;
@@ -186,6 +217,9 @@ export function staging(
             choices,
             host,
             customers,
+            ...(fleet
+              ? await rpc({ email, sid, p: { action: "locations" } })
+              : {}),
             limits: admin ? limits : null,
             worker: !!(await one(
               "SELECT 1 FROM service_health WHERE name='worker' AND seen>now()-interval '90 seconds'",
@@ -196,7 +230,11 @@ export function staging(
         }
         case "/power":
           check(host !== "panel");
-          return json({ task: await requestPower(db, email, p.id, p.action) });
+          {
+            const task = await requestPower(db, email, p.id, p.action);
+            await log(p.action, p.id);
+            return json({ task });
+          }
         case "/assign": {
           check(host !== "panel");
           check(
@@ -210,7 +248,16 @@ export function staging(
               [p.email],
             ),
           );
-          return json(await service.reserve(p.email, p, true));
+          if (fleet) {
+            check(
+              (
+                await rpc({ email, sid, p: { action: "locations" } })
+              ).places.some((l) => l.id === p.node),
+            );
+          } else p.node = "local";
+          const order = await service.reserve(p.email, p, true);
+          await log("assign", order.id);
+          return json(order);
         }
         case "/checkout": {
           check(gateway);

@@ -75,7 +75,7 @@ export function commerce(db, gateway, limits) {
   const one = async (c, q, args) => (await c.query(q, args)).rows[0];
   async function reserve(
     email,
-    { plan, engine, image, name, months },
+    { plan, engine, image, name, months, node = "local" },
     manual = false,
   ) {
     ensure(/^[a-z][a-z0-9-]{1,31}$/.test(name) && [1, 3, 12].includes(months));
@@ -117,6 +117,10 @@ export function commerce(db, gateway, limits) {
         ],
       );
       if (manual) {
+        await c.query("UPDATE purchases SET node=$2 WHERE id=$1", [
+          order.id,
+          node,
+        ]);
         ensure(!gateway);
         await c.query("UPDATE purchases SET status='assigned' WHERE id=$1", [
           order.id,

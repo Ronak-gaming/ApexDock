@@ -39,3 +39,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON operations(purchase) WHERE stat
 CREATE TABLE IF NOT EXISTS service_health(name text primary key,seen timestamptz not null);
 ALTER TABLE outbox ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;
 ALTER TABLE outbox ADD COLUMN IF NOT EXISTS retry_at timestamptz;
+
+ALTER TABLE purchases ADD COLUMN IF NOT EXISTS node text NOT NULL DEFAULT 'local';
+ALTER TABLE purchases ADD COLUMN IF NOT EXISTS settings jsonb NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS places(id text PRIMARY KEY, name text NOT NULL, region text NOT NULL, address text NOT NULL);
+INSERT INTO places VALUES ('local','Local VPS','Unspecified','127.0.0.1') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS activity(seq bigserial PRIMARY KEY, at timestamptz DEFAULT now(),actor text,action text,target text, result text DEFAULT 'ok');
+CREATE TABLE IF NOT EXISTS archives(id uuid PRIMARY KEY,purchase uuid REFERENCES purchases,created timestamptz DEFAULT now(),bytes bigint,description text,checksum text);

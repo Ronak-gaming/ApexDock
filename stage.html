@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ApexDock 4 · Container console</title>
+    <title>ApexDock 5 · Container console</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
@@ -13,7 +13,7 @@
           <svg width="36" height="36" viewBox="0 0 34 34" aria-hidden="true">
             <path fill="#26e4b0" d="M1 24 17 1 33 24 23 20 17 11 11 20Z" />
             <path fill="#439bff" d="M1 26 17 19 33 26 17 33Z" /></svg
-          >ApexDock <small>v4</small>
+          >ApexDock <small>v5</small>
         </div>
         <span id="mode">Container hosting</span>
       </nav>
@@ -97,12 +97,12 @@
             ><button id="exit">Sign out</button>
           </div>
         </div>
-        <div id="summary"></div>
+        <div id="fleet"></div><div id="summary"></div>
         <div id="capacity"></div>
         <div class="forms">
           <details id="provision">
             <summary>New container</summary>
-            <form id="order">
+            <form id="order"><label hidden id="placeLabel">Location<select name="node"></select></label>
               <label id="owner" hidden
                 >Customer<select name="email"></select></label
               ><label>Plan<select name="plan"></select></label
@@ -199,7 +199,7 @@
         </p>
       </div>
       <p role="alert"></p>
-      <footer>ApexDock 4.3 <span>Linux container hosting</span></footer>
+      <footer>ApexDock 5.0 <span>Linux container hosting</span></footer>
     </main>
     <script src="/stage.js"></script>
   </body>

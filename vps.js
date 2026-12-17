@@ -99,8 +99,17 @@ async function main(mode) {
     return;
   }
   await db.query("SELECT id FROM purchases LIMIT 0");
+  const fleet = host === "docker" && e.APEX_V5 === "1";
+  if (fleet) choices.push({ engine: "Docker", image: "Ubuntu 24.04" });
   if (mode === "web") {
-    const server = staging(db, null, e.PUBLIC_ORIGIN, limits, choices, host);
+    const server = staging(
+      db,
+      null,
+      e.PUBLIC_ORIGIN,
+      limits,
+      choices,
+      fleet ? "fleet" : host,
+    );
     server.listen(7777, "127.0.0.1");
     process.on("SIGTERM", () => server.close(() => db.close()));
     return;
@@ -136,9 +145,17 @@ async function main(mode) {
     await db.close();
     return;
   }
-  const manage = adapter(images, send, host === "docker");
+  const bridge = fleet
+    ? (await import("./control5.js")).bridge(db, limits)
+    : null;
+  const manage = fleet
+    ? (await import("./fleet.js")).manage
+    : adapter(images, send, host === "docker");
   let stopping = false;
-  process.on("SIGTERM", () => (stopping = true));
+  process.on("SIGTERM", () => {
+    stopping = true;
+    bridge?.close();
+  });
   while (!stopping) {
     try {
       await dispatch(db, manage);

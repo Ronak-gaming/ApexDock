@@ -1,4 +1,34 @@
-# ApexDock 4.3 · Ubuntu 24.04 with or without systemd
+# ApexDock 5 · Docker on Ubuntu 24.04
+
+This upgrade targets a working ApexDock 4.3 Docker installation using Supervisor and PostgreSQL, including PID 1 sleep. KVM and systemd are unnecessary. Run the **upgrade-v5.sh** release as root in an interactive shell. Use a trusted, dedicated Docker daemon. The control worker has root-equivalent Docker access. Keep the web service on the existing private tunnel or HTTPS proxy.
+
+## Upgrading
+
+Download the release and its SHA-256 file from the same trusted commit. Verify before executing. From the directory containing both files run
+
+    sha256sum -c upgrade-v5.sh.sha256 && bash upgrade-v5.sh
+
+Enter UPGRADE. The installer needs internet access for the Node packages, Ubuntu and Debian builds, working Docker bridge networking, local SSH client and at least 4 GiB free for the build. The optional --check mode installs dependencies in a staging directory, builds Docker images and runs disposable workload tests without replacing panel services. Both modes leave the staging directory and images on disk. The full upgrade stops the panel after testing, backs up files, service environments and PostgreSQL under /root/apexdock-v5-backup.*, then installs the new panel. Keep this directory private and the previous dependencies in /opt/apexdock-release.*/previous-modules for recovery. Rollback restores the panel files and service environments on ordinary startup failures. The database migration is additive. Rollback leaves the additional tables and columns in place.
+
+After signing in again, open Locations to label the existing node and configure its connection address. Choose a customer, location, plan and Linux image under New container. Click Console for an interactive unprivileged shell. Open Overview for live CPU, memory, I/O, Files, Network, Backups, Settings and Activity. Existing 4.3 containers have a temporary filesystem. Save anything needed from /tmp before stopping. Stop and reinstall the OS to convert an old container to the v5 layout.
+
+## Operating limits
+
+- The system image is read-only. Keep data in /home/tenant, a Docker volume. Files supports uploads and downloads up to 8 MiB per file and displays up to 1,000 entries per directory. Reinstall keeps the home volume. Deletion removes it. Stop and remove backup archives before deleting.
+- Disk is a plan budget. Docker volumes on this profile have no hard quota. Monitor free space and use only trusted workloads. This configuration is unsuitable for untrusted public tenants. CPU and memory limits are enforced by Docker. Resource budgets are shared across the fleet.
+- Backups are independent local compressed home archives stored in /var/lib/apexdock5/backups. They exclude SSH host keys and settings. Maximum three per server and 128 MiB compressed per archive. Stop the server first for consistency. Restore replaces home and starts the server. Maintain separate off-host disaster recovery copies.
+- Network defaults to disabled. An administrator can stop a server and apply a dedicated Docker bridge, outbound access and up to five TCP mappings plus one SSH mapping. A public binding exposes ports on all host interfaces. Review provider restrictions, firewall rules and outbound access before enabling. Loopback is the default. Host port 0 requests automatic Docker allocation, which can change on restart. Manual host ports range from 22000 to 22999. Use the actual mapped address shown in Network. A provider NAT or an external daemon can prevent direct incoming connections.
+- Enable SSH with one Ed25519 public key and a bridge. Never enter a private key. The account is tenant. Clear the key and apply to disable SSH. Administrative changes require a stopped workload and typing its name.
+- Locations map to real Docker endpoints. For additional nodes provision the same image tags on a dedicated remote host and securely forward its Docker socket to a local Unix socket accessible only to the worker. Set /etc/apexdock-worker/nodes.json to a root-managed JSON object such as {"east":"/run/apex-east/docker.sock"}. Keep local reserved. Restart the worker and use Locations to verify and register the node. Never expose unauthenticated Docker TCP. Location changes do not move existing workloads.
+- Login sessions last one hour. Console sessions belong to the signed-in user session and close after 30 seconds without polling. Activity logs actions without terminal input or file content. Use apexdock status and apexdock logs for troubleshooting. Start Docker before apexdock start after a provider restart.
+
+## Development
+
+Run npm ci, npm test and npm run build with Node 26 and tar. The build generates upgrade-v5.sh and its checksum. The original standalone install.sh and upgrade-docker.sh are the 4.3 bootstrap for fresh hosts. The v5 release is a separate upgrade.
+
+
+
+## Legacy bootstrap · ApexDock 4.3 · Ubuntu 24.04 with or without systemd
 
 ## Docker on a Supervisor VPS
 

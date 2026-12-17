@@ -1,0 +1,27 @@
+name: ApexDock upgrade verification
+on:
+  push:
+    branches: [apexdock-v5-check]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: beb9cde567cb325f62c30a2e9d8b9951d992f065
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - run: sudo env GITHUB_ACTIONS=true bash fixture5.bash "$(dirname "$(command -v node)")"
+      - run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1
+      - run: BROWSER_TEST=1 node accept5.js
+      - if: failure()
+        run: sudo tail -n 30 /var/log/apexdock/{web,worker}.log || true

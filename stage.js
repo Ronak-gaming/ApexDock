@@ -66,8 +66,12 @@ async function refresh() {
   el("#heartbeat").textContent = d.worker
     ? "● WORKER ONLINE"
     : "○ WORKER NOT REPORTING";
+  if (d.host === "fleet") {
+    if (!window.fleetUI) await import("/console.js");
+    window.fleetUI.mount(d, admin, post, refresh);
+  }
   const temporary = d.host === "docker";
-  if (temporary && d.limits)
+  if ((temporary || d.host === "fleet") && d.limits)
     d.plans = d.plans.filter((p) =>
       ["cpu", "ram", "disk"].every((k) => p[k] <= d.limits[k]),
     );
@@ -113,7 +117,7 @@ async function refresh() {
     el("[name=engine]").onchange = images;
     images();
     el("#order button").textContent = d.customers.length
-      ? temporary
+      ? temporary || d.host === "fleet"
         ? "Create container"
         : "Assign container"
       : "Add a customer first";
@@ -160,7 +164,9 @@ async function refresh() {
             " vCPU · " +
             p.ram +
             " MiB RAM · " +
-            (temporary ? "64 MiB temporary" : p.disk + " GiB"),
+            (temporary
+              ? "64 MiB temporary"
+              : p.disk + (d.host === "fleet" ? " GiB budget" : " GiB")),
           p.id,
         ),
     ),
@@ -182,13 +188,20 @@ async function refresh() {
         o.image,
         o.cpu / 1000 + " vCPU",
         o.ram + " MiB RAM",
-        temporary ? "64 MiB temporary" : o.disk + " GiB",
+        temporary
+          ? "64 MiB temporary"
+          : o.disk + (d.host === "fleet" ? " GiB budget" : " GiB"),
         d.private ? "" : "₹" + o.paise / 100,
         o.expires ? "Expires " + new Date(o.expires).toLocaleDateString() : "",
       ]
         .filter(Boolean)
         .join(" · ");
       card.append(title, badge, details);
+      if (d.host === "fleet" && o.state) {
+        details.textContent +=
+          " · " + (d.places.find((l) => l.id === o.node)?.name || o.node);
+        window.fleetUI.buttons(card, o);
+      }
       if (o.operation) card.append(" · " + o.operation);
       const admin = ["super", "admin"].includes(d.role);
       if (
